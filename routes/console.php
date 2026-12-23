@@ -6,8 +6,8 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 
 Artisan::command('lab:import {rows=60000} {bad=0} {policy=all} {--fresh}', function () {
-    if (DB::connection()->getDatabaseName() !== 'workflow55' || config('database.connections.mysql.host') !== '127.0.0.1' || ! app()->environment('local')) {
-        throw new RuntimeException('Use the disposable local workflow55 schema');
+    if (! in_array(DB::connection()->getDatabaseName(), ['workflow55','workflow56_video'], true) || config('database.connections.mysql.host') !== '127.0.0.1' || ! app()->environment('local')) {
+        throw new RuntimeException('Use the disposable local workflow55 or workflow56_video schema');
     }
     if ($this->option('fresh')) {
         DB::table('evaluations')->truncate();

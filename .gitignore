@@ -24,3 +24,7 @@ yarn-error.log
 /storage/*.json
 /storage/coverage.xml
 /storage/coverage/
+
+/storage/coverage56.xml
+/storage/coverage56/
+/storage/matrix.jsonl

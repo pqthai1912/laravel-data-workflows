@@ -76,10 +76,10 @@ class DataTest extends TestCase
         $this->assertTrue(Schema::hasIndex('evaluations', 'uq_employee_cycle'));
     }
 
-    public function test_timeout(): void
+    public function test_connection_failure(): void
     {
         Http::fake(['*' => Http::failedConnection()]);
-        $this->assertSame(array_fill(0, 4, 'timeout'), Sync::run('exhaust')['statuses']);
+        $this->assertSame(array_fill(0, 4, 'connection'), Sync::run('exhaust')['statuses']);
     }
 
     public function test_constraint(): void

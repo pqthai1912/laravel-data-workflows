@@ -2,50 +2,50 @@
 
 namespace App;
 
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
-class Sync
+final class Sync
 {
-    public static function run(string $scenario): array
+    public static function run(string $scenario, ?callable $sleep = null): array
     {
-        $statuses = [];
+        $client = new PropertyClient();
+        $policy = new RetryPolicy();
+        $store = new PropertyStore();
+        $statuses = $delays = [];
         $ok = false;
-        for ($i = 0; $i < 4; $i++) {
-            $wait = 50 * (2 ** $i);
-            try {
-                $response = Http::timeout(1)->withQueryParameters(['case' => $scenario, 'attempt' => $i])->get('http://127.0.0.1:33556/');
-                $status = $response->status();
-                $statuses[] = $status;
-                if ($response->successful()) {
-                    $id = $response->json('id');
-                    $count = $response->json('count');
-                    if (is_int($id) && $id > 0 && is_int($count) && $count >= 0 && $count <= 4294967295) {
-                        DB::table('properties')->upsert([['provider' => 'mock', 'external_id' => $id, 'buildings' => $count]], ['provider', 'external_id'], ['buildings']);
-                        $ok = true;
-                    }
-                    break;
+        $reason = 'exhausted';
+
+        for ($attempt = 0; $attempt <= RetryPolicy::MAX_RETRIES; ++$attempt) {
+            [$status, $payload, $header] = $client->fetch($scenario, $attempt);
+            $statuses[] = $status;
+            if (is_int($status) && $status >= 200 && $status < 300) {
+                $ok = $store->valid($payload);
+                $reason = $ok ? 'upsert' : 'invalid_payload';
+                if ($ok) {
+                    $store->save($payload);
                 }
-                if (! in_array($status, [429, 503], true)) {
-                    break;
-                }
-                $after = $response->header('Retry-After');
-                if ($after !== '') {
-                    $wait = min(3000, max($wait, 1000 * (is_numeric($after) ? (int) $after : strtotime($after) - time())));
-                }
-            } catch (ConnectionException) {
-                $statuses[] = 'timeout';
+                break;
             }
-            if ($i < 3 && ! app()->runningUnitTests()) {
-                usleep($wait * 1000);
+            if (!$policy->transient($status)) {
+                $reason = 'http_'.$status;
+                break;
+            }
+            if ($attempt < RetryPolicy::MAX_RETRIES) {
+                $delay = $policy->delay($attempt, $header, time());
+                $delays[] = $delay;
+                Log::info('Retry scheduled', compact('attempt', 'status', 'delay'));
+                if ($sleep) {
+                    $sleep($delay);
+                } elseif (!app()->runningUnitTests()) {
+                    usleep($delay * 1000);
+                }
             }
         }
-        if (! $ok) {
-            Log::warning('Sync stopped', compact('statuses'));
+        if (!$ok) {
+            Log::warning('Sync stopped', compact('statuses', 'reason'));
         }
 
-        return compact('statuses', 'ok') + ['properties' => DB::table('properties')->count()];
+        return compact('statuses', 'delays', 'reason', 'ok') + ['properties' => DB::table('properties')->count()];
     }
 }
